@@ -5,8 +5,8 @@ namespace App\Services;
 use App\Models\Game;
 
 /**
- * Score changes shared by the scoreboard buttons (GameController) and the
- * pool-vision camera (VisionEventService), so both follow the same rules.
+ * Score changes for the scoreboard buttons (GameController), kept in one
+ * place so any future input (such as a camera) follows the same rules.
  */
 class GameScoringService
 {
