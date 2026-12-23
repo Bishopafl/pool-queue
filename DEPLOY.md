@@ -144,6 +144,19 @@ In File Manager, create `~/pool-queue/.env` from the block below, using the
 
 ---
 
+## Updating the live site without SSH
+
+`scripts/build-update.sh <name> [database/updates/<file>.sql]` builds a dated folder in
+`zips/uploads/` with an update zip (code + `vendor/`, never `.env` or `storage/`), the SQL to import
+first, and a README with the steps: back up in phpMyAdmin → import the SQL → extract the zip over
+`~/pool-queue` → clear `bootstrap/cache/config.php` and `routes-*.php`.
+
+| Date | SQL to import | What changed |
+|---|---|---|
+| 2026-12-23 | `database/updates/2026-12-23-table-mode.sql` | Table Mode: big solids/stripes live table, Quick Play / Scorekeeper / Ball tally, undo, new setup and queue screens. `/` opens the live table; the queue moved to `/queue`. |
+
+**Never import `schema.sql` on the live site**: it drops every table.
+
 ## The database
 
 This app is configured with `SESSION_DRIVER=database` and `CACHE_STORE=database`, so

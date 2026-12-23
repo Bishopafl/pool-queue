@@ -9,7 +9,11 @@
         <span class="tag {{ $game->isLive() ? 'tag--live' : '' }}">{{ $game->isLive() ? 'On the table' : $game->status }}</span>
         <span>{{ $game->gameTypeLabel() }}</span>
         <span>{{ $game->format }}</span>
-        <span>race to {{ $game->target_score }}</span>
+        @if ($game->isTally())
+            <span>race to {{ $game->target_score }}</span>
+        @else
+            <span>{{ $game->playModeLabel() }}</span>
+        @endif
         @if ($game->table_label)
             <span>{{ $game->table_label }}</span>
         @endif
@@ -59,9 +63,11 @@
                     </div>
                 @endif
 
-                <strong class="side__score">{{ $game->score($side) }}<span class="side__target">/{{ $game->target_score }}</span></strong>
+                @if ($game->isTally())
+                    <strong class="side__score">{{ $game->score($side) }}<span class="side__target">/{{ $game->target_score }}</span></strong>
+                @endif
 
-                @if ($interactive && $game->isLive())
+                @if ($interactive && $game->isLive() && $game->isTally())
                     <div class="side__scorebar">
                         <form method="POST" action="{{ route('games.score', $game) }}">
                             @csrf
@@ -95,7 +101,7 @@
 
     @if (! $interactive && $game->isLive())
         <div class="table-card__foot">
-            <a class="btn btn--primary btn--block" href="{{ route('games.show', $game) }}">Open scoreboard</a>
+            <a class="btn btn--primary btn--block" href="{{ route('games.show', $game) }}">Open the table</a>
         </div>
     @endif
 

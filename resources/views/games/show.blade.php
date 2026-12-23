@@ -1,224 +1,290 @@
-@extends('layouts.app')
+@extends('layouts.table')
 
-@section('title', 'Scoreboard — Pool Queue')
+@section('title', ($game->isLive() ? 'On the table' : 'Game') . ' — Pool Queue')
 
 @section('content')
+@php
+    $groupsGame = $game->usesGroups();
+    $open = $game->tableIsOpen();
+    $label = fn (string $side) => $game->sideLabel($side);
+    $groupName = fn (?string $g) => $g === 'solids' ? 'Solids' : ($g === 'stripes' ? 'Stripes' : 'Open');
+@endphp
 
-    @if (request()->boolean('finished') && $game->isCompleted() && $game->winner_side)
-        @php
-            $loserSide = $game->loserSide();
-            $winnerIds = $game->sidePlayers($game->winner_side)->pluck('id')->join(',');
-            $streakNow = $game->championDefended() ? $game->win_streak + 1 : 1;
-            $staysLabel = $nextChallengerIds ? '👑 Winner stays on — vs next up' : '👑 Winner stays on';
-        @endphp
+{{-- ===================== Game over ===================== --}}
+@if (! $game->isLive())
+    @php
+        $winner = $game->winner_side;
+        $loser = $game->loserSide();
+        $winnerIds = $winner ? $game->sidePlayers($winner)->pluck('id')->join(',') : '';
+        $streakNow = $winner && $game->championDefended() ? $game->win_streak + 1 : 1;
+    @endphp
 
-        <div class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="result-title">
-            <div class="modal">
-                <p class="modal__kicker">Game over</p>
-                <h2 id="result-title" class="modal__title">
-                    @if ($streakNow >= 1)<span class="modal__crown">👑</span>@endif
-                    {{ $game->sideLabel($game->winner_side) }} win
-                </h2>
-
-                <p class="modal__score">
-                    {{ $game->score($game->winner_side) }}<span>&ndash;</span>{{ $loserSide ? $game->score($loserSide) : 0 }}
-                </p>
-
-                <dl class="modal__details">
-                    <div><dt>Game</dt><dd>{{ $game->gameTypeLabel() }} · {{ $game->format }} · race to {{ $game->target_score }}</dd></div>
-                    <div><dt>Beat</dt><dd>{{ $loserSide ? $game->sideLabel($loserSide) : '—' }}</dd></div>
-                    @if ($game->hasCrown() && ! $game->championDefended())
-                        <div><dt>Crown</dt><dd>changes hands</dd></div>
-                    @elseif ($streakNow >= 2)
-                        <div><dt>Streak</dt><dd>{{ $streakNow }} in a row</dd></div>
-                    @endif
-                </dl>
-
-                <div class="modal__actions">
-                    <a class="btn btn--gold btn--lg btn--block"
-                       href="{{ route('games.create', array_filter([
-                           'a' => $winnerIds,
-                           'b' => $nextChallengerIds,
-                           'carry_from' => $game->id,
-                           'game_type' => $game->game_type,
-                           'balls_to_win' => $game->target_score,
-                           'format' => $game->format,
-                       ])) }}">
-                        {{ $staysLabel }}
-                    </a>
-                    <a class="btn btn--primary btn--lg btn--block" href="{{ route('games.create') }}">Brand-new game</a>
-                    <a class="btn btn--ghost btn--block" href="{{ route('queue.index') }}">Back to the table</a>
-                </div>
-            </div>
-        </div>
-    @endif
-
-    @if (request()->filled('call_group') && $game->isLive() && $game->tableIsOpen())
-        @php $cg = request('call_group') === 'b' ? 'b' : 'a'; @endphp
-
-        <div class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="cg-title">
-            <div class="modal">
-                <p class="modal__kicker">Table still open</p>
-                <h2 id="cg-title" class="modal__title">Which group did<br>{{ $game->sideLabel($cg) }} pocket?</h2>
-
-                <div class="modal__actions">
-                    @foreach (['solids' => 'Solids', 'stripes' => 'Stripes'] as $value => $caption)
-                        <form method="POST" action="{{ route('games.score', $game) }}">
-                            @csrf
-                            <input type="hidden" name="side" value="{{ $cg }}">
-                            <input type="hidden" name="delta" value="1">
-                            <input type="hidden" name="group" value="{{ $value }}">
-                            <button type="submit" class="btn btn--primary btn--lg btn--block">
-                                @include('partials.ball', ['group' => $value, 'color' => '#f0c14b', 'size' => 'sm'])
-                                {{ $caption }}
-                            </button>
-                        </form>
-                    @endforeach
-
-                    <form method="POST" action="{{ route('games.score', $game) }}">
-                        @csrf
-                        <input type="hidden" name="side" value="{{ $cg }}">
-                        <input type="hidden" name="delta" value="1">
-                        <input type="hidden" name="group" value="open">
-                        <button type="submit" class="btn btn--block">Neither — table still open</button>
-                    </form>
-
-                    <a class="btn btn--ghost btn--block" href="{{ route('games.show', $game) }}">Cancel</a>
-                </div>
-            </div>
-        </div>
-    @endif
-
-    @include('partials.game-card', ['game' => $game, 'interactive' => true])
-
-    @if ($game->isLive())
-
-        <div class="live-cards {{ $game->tableIsOpen() ? 'live-cards--two' : '' }}">
-
-            @if ($game->tableIsOpen())
-                <section class="card">
-                    <div class="card__head">
-                        <h2 class="card__title">Call the group</h2>
-                    </div>
-
-                    <form method="POST" action="{{ route('games.update', $game) }}">
-                        @csrf
-                        @method('PATCH')
-                        <input type="hidden" name="ball_group_side" value="a">
-
-                        <div class="field">
-                            <span class="label">{{ $game->sideLabel('a') }} is shooting</span>
-                            <div class="segment">
-                                <input type="radio" id="group-stripes" name="ball_group" value="stripes">
-                                <label for="group-stripes">
-                                    @include('partials.ball', ['group' => 'stripes', 'color' => '#f0c14b', 'size' => 'sm'])
-                                    Stripes
-                                </label>
-
-                                <input type="radio" id="group-solids" name="ball_group" value="solids">
-                                <label for="group-solids">
-                                    @include('partials.ball', ['group' => 'solids', 'color' => '#f0c14b', 'size' => 'sm'])
-                                    Solids
-                                </label>
-
-                                <input type="radio" id="group-open" name="ball_group" value="open" checked>
-                                <label for="group-open">
-                                    @include('partials.ball', ['color' => 'var(--cue)', 'size' => 'sm'])
-                                    Still open
-                                </label>
-                            </div>
-                            <p class="hint">{{ $game->sideLabel('b') }} takes the other group automatically. Or just tap + on the board — you'll be asked then.</p>
-                        </div>
-
-                        <button type="submit" class="btn btn--primary">Save group</button>
-                    </form>
-                </section>
+    <section class="tm-over" aria-labelledby="over-title">
+        <p class="tm-kicker">{{ $game->isCompleted() ? 'Rack over' : ucfirst($game->status) }}</p>
+        <h1 id="over-title" class="tm-over__title">
+            @if ($winner)
+                @if ($streakNow >= 2)<span aria-hidden="true">👑 </span>@endif{{ $label($winner) }} won
+            @else
+                No result
             @endif
+        </h1>
+        <p class="tm-over__meta">
+            {{ $game->gameTypeLabel() }} · {{ $game->format }} · {{ $game->playModeLabel() }}
+            @if ($game->isTally() && $winner) · {{ $game->score($winner) }}–{{ $loser ? $game->score($loser) : 0 }} balls @endif
+            @if ($loser) · beat {{ $label($loser) }} @endif
+            @if ($streakNow >= 2) · {{ $streakNow }} in a row @endif
+        </p>
 
-            <section class="card">
-                <div class="card__head">
-                    <h2 class="card__title">Call it early</h2>
-                </div>
-
-                <p class="hint" style="margin: 0 0 1.1rem">
-                    The rack ends on its own when a side reaches {{ $game->target_score }}. Use this only to
-                    settle it now — a scratch on the 8, or a conceded rack.
-                </p>
-
-                <form method="POST" action="{{ route('games.finish', $game) }}">
-                    @csrf
-
-                    <div class="field">
-                        <span class="label">Winner</span>
-                        <div class="segment">
-                            <input type="radio" id="win-a" name="winner_side" value="a" required>
-                            <label for="win-a">{{ $game->sideLabel('a') }}</label>
-                            <input type="radio" id="win-b" name="winner_side" value="b" required>
-                            <label for="win-b">{{ $game->sideLabel('b') }}</label>
-                        </div>
-                    </div>
-
-                    <div class="field">
-                        <div class="segment">
-                            <input type="hidden" name="requeue_loser" value="0">
-                            <input type="checkbox" id="requeue-loser" name="requeue_loser" value="1" checked>
-                            <label for="requeue-loser">Loser back in line</label>
-                        </div>
-                    </div>
-
-                    <button type="submit" class="btn btn--gold btn--lg">End the rack</button>
-                </form>
-            </section>
-
-        </div>
-
-        <section class="card">
-            <div class="card__head">
-                <h2 class="card__title">Table details</h2>
+        @if ($winner && request()->boolean('finished'))
+            <div class="tm-stack">
+                <a class="tm-btn tm-btn--primary tm-btn--xl"
+                   href="{{ route('games.create', array_filter([
+                       'a' => $winnerIds,
+                       'b' => $nextChallengerIds,
+                       'carry_from' => $game->id,
+                       'game_type' => $game->game_type,
+                       'mode' => $game->play_mode,
+                       'balls_to_win' => $game->isTally() ? $game->target_score : null,
+                       'format' => $game->format,
+                   ])) }}">
+                    {{ $nextChallengerIds ? 'Winner stays on · next challenger' : 'Winner stays on' }}
+                </a>
+                <a class="tm-btn tm-btn--xl" href="{{ route('games.create', ['mode' => $game->play_mode]) }}">New game</a>
+                <a class="tm-btn tm-btn--ghost" href="{{ route('queue.index') }}">Queue</a>
             </div>
+        @else
+            <div class="tm-stack">
+                <a class="tm-btn tm-btn--primary tm-btn--xl" href="{{ route('home') }}">Back to the table</a>
+                <a class="tm-btn tm-btn--ghost" href="{{ route('games.index') }}">History</a>
+            </div>
+        @endif
 
-            <form method="POST" action="{{ route('games.update', $game) }}">
+        @if ($canReopen)
+            <form method="POST" action="{{ route('games.reopen', $game) }}" class="tm-undo-result" data-guard>
                 @csrf
-                @method('PATCH')
-
-                <div class="field">
-                    <span class="label">Who broke</span>
-                    <div class="segment">
-                        <input type="radio" id="brk-none" name="break_side" value="none" @checked($game->break_side === null)>
-                        <label for="brk-none">Not recorded</label>
-                        <input type="radio" id="brk-a" name="break_side" value="a" @checked($game->break_side === 'a')>
-                        <label for="brk-a">{{ $game->sideLabel('a') }}</label>
-                        <input type="radio" id="brk-b" name="break_side" value="b" @checked($game->break_side === 'b')>
-                        <label for="brk-b">{{ $game->sideLabel('b') }}</label>
-                    </div>
-                </div>
-
-                <div class="field">
-                    <label class="label" for="table_label">Table</label>
-                    <input class="input" type="text" id="table_label" name="table_label" maxlength="40"
-                           value="{{ $game->table_label }}" placeholder="e.g. Garage table">
-                </div>
-
-                <div class="field">
-                    <label class="label" for="notes">Notes</label>
-                    <textarea class="textarea" id="notes" name="notes" maxlength="2000"
-                              placeholder="Scratched on the eight, house rules, anything worth remembering">{{ $game->notes }}</textarea>
-                </div>
-
-                <button type="submit" class="btn">Save details</button>
+                <button type="submit" class="tm-btn tm-btn--ghost">
+                    <span aria-hidden="true">↶</span> Undo result (wrong winner)
+                </button>
             </form>
-        </section>
+        @endif
+    </section>
 
-    @endif
-
-    <div class="btn-row">
-        <a class="btn btn--ghost" href="{{ route('queue.index') }}">Back to the table</a>
-        <form class="inline-form" method="POST" action="{{ route('games.destroy', $game) }}"
-              onsubmit="return confirm('Delete this game and its result?');">
-            @csrf
-            @method('DELETE')
-            <button type="submit" class="btn btn--danger">Delete game</button>
-        </form>
+@else
+{{-- ===================== Live table ===================== --}}
+    <div class="tm-status">
+        <span><span class="tm-dot" aria-hidden="true"></span>{{ $game->gameTypeLabel() }} · {{ $game->format }}@if ($game->table_label) · {{ $game->table_label }}@endif</span>
+        <span>{{ $game->playModeLabel() }}</span>
     </div>
 
+    <header class="tm-head">
+        <h1>
+            @if (! $groupsGame) Nine-ball
+            @elseif ($open) Table is open
+            @else On the table
+            @endif
+        </h1>
+        @if ($game->isScorekeeper())
+            <p>Rack {{ $racks['a'] + $racks['b'] + 1 }} · racks won this match</p>
+        @elseif ($game->isTally())
+            <p>Race to {{ $game->target_score }} balls</p>
+        @elseif ($groupsGame && $open)
+            <p>Wait until groups are set, then pick who has solids.</p>
+        @endif
+    </header>
+
+    <div class="tm-match">
+        @foreach (['a', 'b'] as $side)
+            @php
+                $group = $game->ballGroup($side);
+                $kind = $groupsGame ? ($group ?? 'open') : 'nine';
+                $crowned = $game->champion_side === $side && $game->win_streak >= 1;
+            @endphp
+            <section class="tm-card tm-card--{{ $kind }}"
+                     aria-label="{{ $label($side) }}: {{ $groupsGame ? $groupName($group) : 'Side '.strtoupper($side) }}">
+                @include('partials.ball-glyph', ['kind' => $kind])
+
+                <p class="tm-card__group">{{ $groupsGame ? $groupName($group) : 'Side '.strtoupper($side) }}</p>
+                <p class="tm-card__names">
+                    @if ($crowned)<span title="{{ $game->win_streak }} straight">👑</span>@endif
+                    {{ $label($side) }}
+                </p>
+
+                @if ($game->isScorekeeper())
+                    <div class="tm-score">
+                        <strong>{{ $racks[$side] }}</strong>
+                        <small>racks won</small>
+                    </div>
+                    <button type="button" class="tm-btn tm-btn--primary tm-btn--win" data-open="win-{{ $side }}">
+                        + 1 rack win
+                    </button>
+                @elseif ($game->isTally())
+                    <div class="tm-score">
+                        <strong>{{ $game->score($side) }}<span class="tm-score__of">/{{ $game->target_score }}</span></strong>
+                        <small>balls pocketed</small>
+                    </div>
+                    <div class="tm-tally">
+                        <form method="POST" action="{{ route('games.score', $game) }}" data-guard>
+                            @csrf
+                            <input type="hidden" name="side" value="{{ $side }}">
+                            <input type="hidden" name="delta" value="-1">
+                            <button type="submit" class="tm-btn" aria-label="Take a ball back from {{ $label($side) }}"
+                                    @disabled($game->score($side) <= 0)>&minus;</button>
+                        </form>
+                        <form method="POST" action="{{ route('games.score', $game) }}" data-guard>
+                            @csrf
+                            <input type="hidden" name="side" value="{{ $side }}">
+                            <input type="hidden" name="delta" value="1">
+                            <input type="hidden" name="group" value="open">
+                            <button type="submit" class="tm-btn tm-btn--primary" aria-label="Pocket a ball for {{ $label($side) }}"
+                                    @disabled($game->sideHasReachedTarget($side))>+</button>
+                        </form>
+                    </div>
+                @endif
+            </section>
+        @endforeach
+    </div>
+
+    @if ($groupsGame && $open)
+        <section class="tm-assign" aria-labelledby="assign-title">
+            <h2 id="assign-title">Who has solids?</h2>
+            <div class="tm-assign__options">
+                @foreach (['a', 'b'] as $side)
+                    <form method="POST" action="{{ route('games.groups', $game) }}" data-guard>
+                        @csrf
+                        <input type="hidden" name="action" value="solids">
+                        <input type="hidden" name="side" value="{{ $side }}">
+                        <button type="submit" class="tm-btn tm-btn--gold tm-btn--xl">{{ $label($side) }}</button>
+                    </form>
+                @endforeach
+            </div>
+            <p>The other side gets stripes automatically.</p>
+        </section>
+    @endif
+
+    <div class="tm-actions">
+        @if ($groupsGame)
+            <form method="POST" action="{{ route('games.groups', $game) }}" data-guard>
+                @csrf
+                <input type="hidden" name="action" value="swap">
+                <button type="submit" class="tm-btn" @disabled($open)><span aria-hidden="true">⇄</span> Swap groups</button>
+            </form>
+        @endif
+
+        <form method="POST" action="{{ route('games.undo', $game) }}" data-guard>
+            @csrf
+            <button type="submit" class="tm-btn" @disabled(! $game->canUndo())><span aria-hidden="true">↶</span> Undo</button>
+        </form>
+
+        @if ($game->isScorekeeper())
+            <button type="button" class="tm-btn tm-btn--wide" data-open="rerack"><span aria-hidden="true">↻</span> New rack (no score)</button>
+            <button type="button" class="tm-btn tm-btn--ghost tm-btn--wide" data-open="end-match">End match</button>
+        @else
+            <button type="button" class="tm-btn tm-btn--primary tm-btn--wide tm-btn--xl" data-open="who-won">
+                Rack over · who won?
+            </button>
+            @if ($groupsGame)
+                <form method="POST" action="{{ route('games.new-rack', $game) }}" class="tm-btn--wide" data-guard>
+                    @csrf
+                    <button type="submit" class="tm-btn tm-btn--ghost" @disabled($open)><span aria-hidden="true">↻</span> Re-rack, no result</button>
+                </form>
+            @endif
+        @endif
+    </div>
+
+    <details class="tm-more">
+        <summary>Table details</summary>
+        <form method="POST" action="{{ route('games.update', $game) }}" class="tm-form">
+            @csrf
+            @method('PATCH')
+            <fieldset>
+                <legend>Who broke</legend>
+                <div class="tm-choices tm-choices--3">
+                    @foreach (['none' => 'Not recorded', 'a' => $label('a'), 'b' => $label('b')] as $value => $caption)
+                        <label class="tm-choice">
+                            <input type="radio" name="break_side" value="{{ $value }}" @checked(($game->break_side ?? 'none') === $value)>
+                            <span>{{ $caption }}</span>
+                        </label>
+                    @endforeach
+                </div>
+            </fieldset>
+            <label class="tm-field">Table
+                <input type="text" name="table_label" maxlength="40" value="{{ $game->table_label }}" placeholder="e.g. Garage table">
+            </label>
+            <label class="tm-field">Notes
+                <textarea name="notes" maxlength="2000" rows="3" placeholder="House rules, scratched on the eight…">{{ $game->notes }}</textarea>
+            </label>
+            <button type="submit" class="tm-btn">Save details</button>
+        </form>
+        <form method="POST" action="{{ route('games.destroy', $game) }}" class="tm-form" data-confirm="Delete this game and its result?">
+            @csrf
+            @method('DELETE')
+            <button type="submit" class="tm-btn tm-btn--danger">Delete game</button>
+        </form>
+    </details>
+
+    @if ($otherLiveGames > 0)
+        <p class="tm-foot"><a href="{{ route('queue.index') }}">{{ $otherLiveGames }} other {{ $otherLiveGames === 1 ? 'game is' : 'games are' }} on · see the queue</a></p>
+    @endif
+
+    {{-- ===================== Dialogs ===================== --}}
+    @if ($game->isScorekeeper())
+        @foreach (['a', 'b'] as $side)
+            <dialog id="win-{{ $side }}" class="tm-dialog" aria-labelledby="win-{{ $side }}-title">
+                <form method="POST" action="{{ route('games.rack-win', $game) }}" data-guard>
+                    @csrf
+                    <input type="hidden" name="side" value="{{ $side }}">
+                    <h2 id="win-{{ $side }}-title">{{ $label($side) }} won the rack?</h2>
+                    <p>Adds one rack win and opens the table for the next rack. You can undo it.</p>
+                    <div class="tm-stack">
+                        <button type="submit" class="tm-btn tm-btn--primary tm-btn--xl">Record win</button>
+                        <button type="button" class="tm-btn tm-btn--ghost" data-close>Cancel</button>
+                    </div>
+                </form>
+            </dialog>
+        @endforeach
+
+        <dialog id="rerack" class="tm-dialog" aria-labelledby="rerack-title">
+            <form method="POST" action="{{ route('games.new-rack', $game) }}" data-guard>
+                @csrf
+                <h2 id="rerack-title">Start a new rack?</h2>
+                <p>No rack win is recorded. The ball groups are cleared.</p>
+                <div class="tm-stack">
+                    <button type="submit" class="tm-btn tm-btn--primary tm-btn--xl">Start rack</button>
+                    <button type="button" class="tm-btn tm-btn--ghost" data-close>Cancel</button>
+                </div>
+            </form>
+        </dialog>
+
+        <dialog id="end-match" class="tm-dialog" aria-labelledby="end-title">
+            <form method="POST" action="{{ route('games.end-match', $game) }}" data-guard>
+                @csrf
+                <h2 id="end-title">End the match?</h2>
+                <p>Final score {{ $label('a') }} {{ $racks['a'] }}, {{ $label('b') }} {{ $racks['b'] }}. Racks already won stay in history; the rack on the table now is dropped.</p>
+                <div class="tm-stack">
+                    <button type="submit" class="tm-btn tm-btn--primary tm-btn--xl">End match</button>
+                    <button type="button" class="tm-btn tm-btn--ghost" data-close>Keep playing</button>
+                </div>
+            </form>
+        </dialog>
+    @else
+        <dialog id="who-won" class="tm-dialog" aria-labelledby="who-title">
+            <form method="POST" action="{{ route('games.finish', $game) }}" data-guard>
+                @csrf
+                <h2 id="who-title">Who won this rack?</h2>
+                <p>The result is saved to history and the queue moves on.</p>
+                <div class="tm-stack">
+                    @foreach (['a', 'b'] as $side)
+                        <button type="submit" name="winner_side" value="{{ $side }}" class="tm-btn tm-btn--gold tm-btn--xl">{{ $label($side) }}</button>
+                    @endforeach
+                    <label class="tm-check">
+                        <input type="hidden" name="requeue_loser" value="0">
+                        <input type="checkbox" name="requeue_loser" value="1" checked>
+                        Loser goes back in line
+                    </label>
+                    <button type="button" class="tm-btn tm-btn--ghost" data-close>Cancel</button>
+                </div>
+            </form>
+        </dialog>
+    @endif
+@endif
 @endsection

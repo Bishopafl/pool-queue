@@ -14,9 +14,10 @@
 <div class="shell">
 
     <header class="masthead">
-        <h1 class="masthead__title"><a href="{{ route('queue.index') }}">Pool Queue</a></h1>
+        <h1 class="masthead__title"><a href="{{ route('home') }}">Pool Queue</a></h1>
         <nav class="masthead__nav" aria-label="Main">
-            <a href="{{ route('queue.index') }}" @if (request()->routeIs('queue.*')) aria-current="page" @endif>Table</a>
+            <a href="{{ route('home') }}">Table</a>
+            <a href="{{ route('queue.index') }}" @if (request()->routeIs('queue.*')) aria-current="page" @endif>Queue</a>
             <a href="{{ route('games.index') }}" @if (request()->routeIs('games.index')) aria-current="page" @endif>History</a>
             <a href="{{ route('leaderboard.index') }}" @if (request()->routeIs('leaderboard.*')) aria-current="page" @endif>Records</a>
             <a href="{{ route('players.index') }}" @if (request()->routeIs('players.*')) aria-current="page" @endif>Players</a>

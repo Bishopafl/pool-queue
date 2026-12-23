@@ -21,7 +21,12 @@ class QueueController extends Controller
         return view('queue.index', [
             'liveGames' => Game::live()->with('players')->orderBy('started_at')->get(),
             'entries' => QueueEntry::ordered()->with('players')->get(),
-            'players' => Player::active()->orderBy('name')->get(),
+            // Recently played first: tonight's regulars are at the top.
+            'players' => Player::active()
+                ->withMax('games as last_played_at', 'games.started_at')
+                ->get()
+                ->sortBy([['last_played_at', 'desc'], ['name', 'asc']])
+                ->values(),
             'recentGames' => Game::completed()->with('players')->latest('completed_at')->limit(5)->get(),
         ]);
     }

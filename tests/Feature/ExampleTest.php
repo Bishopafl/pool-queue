@@ -14,8 +14,8 @@ class ExampleTest extends TestCase
      */
     public function test_the_application_returns_a_successful_response(): void
     {
-        $response = $this->get('/');
-
-        $response->assertStatus(200);
+        // With no game on the table, home goes to the queue, which renders.
+        $this->get('/')->assertRedirect(route('queue.index'));
+        $this->get(route('queue.index'))->assertOk();
     }
 }

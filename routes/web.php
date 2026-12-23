@@ -4,9 +4,11 @@ use App\Http\Controllers\GameController;
 use App\Http\Controllers\LeaderboardController;
 use App\Http\Controllers\PlayerController;
 use App\Http\Controllers\QueueController;
+use App\Http\Controllers\TableController;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/', [QueueController::class, 'index'])->name('queue.index');
+Route::get('/', [TableController::class, 'home'])->name('home');
+Route::get('/queue', [QueueController::class, 'index'])->name('queue.index');
 
 Route::post('/queue', [QueueController::class, 'store'])->name('queue.store');
 Route::post('/queue/{entry}/move', [QueueController::class, 'move'])->name('queue.move');
@@ -21,6 +23,12 @@ Route::patch('/games/{game}', [GameController::class, 'update'])->name('games.up
 Route::post('/games/{game}/score', [GameController::class, 'score'])->name('games.score');
 Route::post('/games/{game}/turn', [GameController::class, 'turn'])->name('games.turn');
 Route::post('/games/{game}/finish', [GameController::class, 'finish'])->name('games.finish');
+Route::post('/games/{game}/groups', [TableController::class, 'groups'])->name('games.groups');
+Route::post('/games/{game}/new-rack', [TableController::class, 'newRack'])->name('games.new-rack');
+Route::post('/games/{game}/undo', [TableController::class, 'undo'])->name('games.undo');
+Route::post('/games/{game}/rack-win', [TableController::class, 'rackWin'])->name('games.rack-win');
+Route::post('/games/{game}/end-match', [TableController::class, 'endMatch'])->name('games.end-match');
+Route::post('/games/{game}/reopen', [TableController::class, 'reopen'])->name('games.reopen');
 Route::delete('/games/{game}', [GameController::class, 'destroy'])->name('games.destroy');
 
 Route::get('/players', [PlayerController::class, 'index'])->name('players.index');

@@ -7,6 +7,7 @@ use App\Models\Player;
 use App\Models\QueueEntry;
 use App\Services\GameScoringService;
 use App\Services\QueueService;
+use App\Services\TableService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -18,6 +19,7 @@ class GameController extends Controller
     public function __construct(
         private readonly QueueService $queue,
         private readonly GameScoringService $scoring,
+        private readonly TableService $table,
     ) {}
 
     public function index(Request $request): View
@@ -48,9 +50,26 @@ class GameController extends Controller
         }
 
         $format = $request->query('format');
+        $mode = $request->query('mode');
+
+        // Recently played first, so tonight's regulars sit at the top of the roster.
+        $players = Player::active()
+            ->withMax('games as last_played_at', 'games.started_at')
+            ->get()
+            ->sortBy([['last_played_at', 'desc'], ['name', 'asc']])
+            ->values();
+
+        $last = Game::query()->whereIn('status', ['completed', 'in_progress'])->has('players')
+            ->with('players')->latest('id')->first();
 
         return view('games.create', [
-            'players' => Player::active()->orderBy('name')->get(),
+            'players' => $players,
+            'playMode' => array_key_exists((string) $mode, Game::PLAY_MODES) ? $mode : 'quick',
+            'lastLineup' => $last ? [
+                'a' => $last->sidePlayers('a')->pluck('id')->all(),
+                'b' => $last->sidePlayers('b')->pluck('id')->all(),
+                'format' => $last->format,
+            ] : null,
             'preassigned' => [
                 'a' => $this->parseIdList($request->query('a')),
                 'b' => $this->parseIdList($request->query('b')),
@@ -67,18 +86,23 @@ class GameController extends Controller
         $data = $request->validate([
             'format' => ['required', 'in:1v1,2v1,2v2'],
             'game_type' => ['required', 'in:'.implode(',', array_keys(Game::GAME_TYPES))],
-            'balls_to_win' => ['required', 'integer', 'between:1,15'],
+            'play_mode' => ['nullable', 'in:'.implode(',', array_keys(Game::PLAY_MODES))],
+            'unnamed' => ['nullable', 'boolean'],
+            'balls_to_win' => ['nullable', 'integer', 'between:1,15'],
             'carry_from' => ['nullable', 'integer', 'exists:games,id'],
             'table_label' => ['nullable', 'string', 'max:40'],
             'break_side' => ['nullable', 'in:a,b,none'],
-            'assign' => ['required', 'array'],
+            'assign' => ['nullable', 'array'],
             'assign.*' => ['nullable', 'in:a,b,out'],
         ]);
 
         $sideA = [];
         $sideB = [];
 
-        foreach ($data['assign'] as $playerId => $side) {
+        $playMode = $data['play_mode'] ?? 'tally';
+        $unnamed = $playMode === 'quick' && $request->boolean('unnamed');
+
+        foreach ($unnamed ? [] : ($data['assign'] ?? []) as $playerId => $side) {
             if ($side === 'a') {
                 $sideA[] = (int) $playerId;
             } elseif ($side === 'b') {
@@ -86,18 +110,25 @@ class GameController extends Controller
             }
         }
 
-        $this->assertLineupMatchesFormat($data['format'], $sideA, $sideB);
-        $this->assertPlayersAreFree(array_merge($sideA, $sideB));
+        if (! $unnamed) {
+            $this->assertLineupMatchesFormat($data['format'], $sideA, $sideB);
+            $this->assertPlayersAreFree(array_merge($sideA, $sideB));
+        }
+
+        $target = $playMode === 'tally'
+            ? (int) ($data['balls_to_win'] ?? Game::defaultTargetFor($data['game_type']))
+            : Game::defaultTargetFor($data['game_type']);
 
         $carry = $this->resolveCarry($data['carry_from'] ?? null, $sideA, $sideB);
 
         $breakSide = $this->normalizeSide($data['break_side'] ?? null);
 
-        $game = DB::transaction(function () use ($data, $sideA, $sideB, $carry, $breakSide) {
+        $game = DB::transaction(function () use ($data, $sideA, $sideB, $carry, $breakSide, $playMode, $target) {
             $game = Game::create([
                 'format' => $data['format'],
                 'game_type' => $data['game_type'],
-                'target_score' => $data['balls_to_win'],
+                'play_mode' => $playMode,
+                'target_score' => $target,
                 'status' => 'in_progress',
                 'table_label' => $data['table_label'] ?? null,
                 'break_side' => $breakSide,
@@ -118,7 +149,9 @@ class GameController extends Controller
                 $attach[$id] = ['side' => 'b'];
             }
 
-            $game->players()->attach($attach);
+            if ($attach !== []) {
+                $game->players()->attach($attach);
+            }
 
             // Anyone racking up is no longer waiting.
             $this->queue->removePlayers(array_merge($sideA, $sideB));
@@ -128,7 +161,7 @@ class GameController extends Controller
 
         return redirect()
             ->route('games.show', $game)
-            ->with('status', 'Game started. Table is open until someone pockets a ball.');
+            ->with('status', 'Game on. The table is open.');
     }
 
     public function show(Request $request, Game $game): View
@@ -151,6 +184,9 @@ class GameController extends Controller
         return view('games.show', [
             'game' => $game,
             'nextChallengerIds' => $nextChallengerIds,
+            'canReopen' => $game->isCompleted() && $this->table->canReopen($game),
+            'racks' => ['a' => $game->racksWon('a'), 'b' => $game->racksWon('b')],
+            'otherLiveGames' => Game::live()->whereKeyNot($game->id)->count(),
         ]);
     }
 

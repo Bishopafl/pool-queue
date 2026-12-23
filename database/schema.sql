@@ -150,11 +150,14 @@ CREATE TABLE `players` (
 --  game_type + target_score come from the create form (8-ball fills 8, 9-ball 9).
 --  win_streak / champion_side / previous_game_id track a winner-stays run: the
 --  crown shows while win_streak >= 1 and clears when a fresh game is racked.
+--  play_mode: quick | score | tally (games before 2026-12-23 are tally = ball count).
+--  undo_stack: JSON list of the live table's undoable actions.
 
 CREATE TABLE `games` (
   `id` bigint UNSIGNED NOT NULL AUTO_INCREMENT,
   `format` enum('1v1','2v1','2v2') NOT NULL,
   `game_type` enum('eight_ball','nine_ball') NOT NULL DEFAULT 'eight_ball',
+  `play_mode` varchar(10) NOT NULL DEFAULT 'tally',
   `target_score` tinyint UNSIGNED NOT NULL DEFAULT '8',
   `status` enum('in_progress','completed','abandoned') NOT NULL DEFAULT 'in_progress',
   `table_label` varchar(40) DEFAULT NULL,
@@ -169,6 +172,7 @@ CREATE TABLE `games` (
   `champion_side` enum('a','b') DEFAULT NULL,
   `previous_game_id` bigint UNSIGNED DEFAULT NULL,
   `notes` text,
+  `undo_stack` text,
   `started_at` timestamp NULL DEFAULT NULL,
   `completed_at` timestamp NULL DEFAULT NULL,
   `created_at` timestamp NULL DEFAULT NULL,
@@ -234,6 +238,7 @@ INSERT INTO `migrations` (`migration`, `batch`) VALUES
   ('2026_08_29_000005_create_queue_entry_players_table', 1),
   ('2026_09_02_000001_add_game_type_and_streak_to_games_table', 1),
   ('2026_09_02_000002_add_side_colors_to_players_table', 1),
-  ('2026_09_02_000003_add_shooting_side_to_games_table', 1);
+  ('2026_09_02_000003_add_shooting_side_to_games_table', 1),
+  ('2026_12_23_000001_add_table_mode_to_games_table', 1);
 
 SET FOREIGN_KEY_CHECKS = 1;

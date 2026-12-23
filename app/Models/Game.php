@@ -29,9 +29,23 @@ class Game extends Model
         'nine_ball' => ['label' => 'Nine-ball', 'target' => 9],
     ];
 
+    /**
+     * How a game is played. quick = remember ball groups, record only who won;
+     * score = racks won in a match between the same two sides;
+     * tally = count pocketed balls up to target_score (the original mode).
+     */
+    public const PLAY_MODES = [
+        'quick' => 'Quick Play',
+        'score' => 'Scorekeeper',
+        'tally' => 'Ball tally',
+    ];
+
+    public const UNDO_LIMIT = 20;
+
     protected $fillable = [
         'format',
         'game_type',
+        'play_mode',
         'target_score',
         'status',
         'table_label',
@@ -46,6 +60,7 @@ class Game extends Model
         'champion_side',
         'previous_game_id',
         'notes',
+        'undo_stack',
         'started_at',
         'completed_at',
     ];
@@ -57,6 +72,7 @@ class Game extends Model
             'side_b_score' => 'integer',
             'target_score' => 'integer',
             'win_streak' => 'integer',
+            'undo_stack' => 'array',
             'started_at' => 'datetime',
             'completed_at' => 'datetime',
         ];
@@ -68,6 +84,82 @@ class Game extends Model
     public static function defaultTargetFor(string $gameType): int
     {
         return self::GAME_TYPES[$gameType]['target'] ?? 8;
+    }
+
+    public function playModeLabel(): string
+    {
+        return self::PLAY_MODES[$this->play_mode] ?? 'Ball tally';
+    }
+
+    public function isQuick(): bool
+    {
+        return $this->play_mode === 'quick';
+    }
+
+    public function isScorekeeper(): bool
+    {
+        return $this->play_mode === 'score';
+    }
+
+    public function isTally(): bool
+    {
+        return ! in_array($this->play_mode, ['quick', 'score'], true);
+    }
+
+    /**
+     * Solids and stripes only exist in eight-ball.
+     */
+    public function usesGroups(): bool
+    {
+        return $this->game_type === 'eight_ball';
+    }
+
+    public function canUndo(): bool
+    {
+        return ! empty($this->undo_stack);
+    }
+
+    /**
+     * Player ids per side, sorted, for comparing lineups between racks.
+     *
+     * @return array{a: array<int, int>, b: array<int, int>}
+     */
+    public function lineup(): array
+    {
+        $ids = fn (string $side) => $this->sidePlayers($side)->pluck('id')->sort()->values()->all();
+
+        return ['a' => $ids('a'), 'b' => $ids('b')];
+    }
+
+    /**
+     * Scorekeeper: racks this side has won earlier in the same match (same lineup,
+     * chained through previous_game_id), not counting the rack on the table.
+     */
+    public function racksWon(string $side): int
+    {
+        if (! $this->isScorekeeper()) {
+            return 0;
+        }
+
+        $lineup = $this->lineup();
+        $wins = 0;
+        $game = $this->previousGame;
+
+        for ($i = 0; $game && $i < 500; $i++) {
+            $game->loadMissing('players');
+
+            if (! $game->isScorekeeper() || $game->lineup() !== $lineup) {
+                break;
+            }
+
+            if ($game->winner_side === $side) {
+                $wins++;
+            }
+
+            $game = $game->previousGame;
+        }
+
+        return $wins;
     }
 
     public function gameTypeLabel(): string
